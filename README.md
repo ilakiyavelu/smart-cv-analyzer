@@ -1,52 +1,39 @@
-Smart CV Analyzer – Project Report
-1. Introduction
-In today's job market, HR professionals spend a lot of time manually reviewing hundreds of resumes for a single opening. To solve this problem, I developed the Smart CV Analyzer, a full-stack web application that automates the preliminary resume screening process. It parses candidate resumes, extracts essential contact details, matches skills against job requirements, and provides a clear evaluation score.
+# Smart CV Analyzer – Project Report
 
-2. Project Objective
-The main goal of this project is to build a user-friendly system that:
+## 1. Introduction
+Manual resume screening across large applicant pools is time-consuming and often misses structured hiring policies. To address this, the **Smart CV Analyzer** was upgraded from a basic skill matcher into a multi-stage resume screening web application using Java and Spring Boot. With a single CV upload, the system extracts resume content, evaluates the candidate across **7 company screening stages**, persists results in an H2 database (`cvdb`), and presents a stage-by-stage evaluation report on a Bootstrap 5 dashboard.
 
-Eliminates manual resume reading for basic skill matching.
+## 2. Project Objective
+- Automate single-upload resume evaluation across a structured 7-stage hiring pipeline.
+- Extract text and page metadata from uploaded PDF resumes using Apache PDFBox alongside text resumes.
+- Enforce configurable recruiter thresholds (`JobCriteria`) such as minimum CGPA, maximum backlogs, mandatory/preferred skills, graduation year, location, and cutoff score.
+- Evaluate formatting/ATS readability, visual structure, skill alignment, project proof of work, internships/activities, and red flags.
+- Produce a clear final recruiter decision (`SHORTLISTED` or `REJECTED`) with stage-wise details persisted in H2 (`cvdb`).
 
-Quickly extracts candidate email addresses and phone numbers.
+## 3. Tech Stack Used
+- **Frontend:** HTML5, CSS3, Bootstrap 5, JavaScript (`src/main/resources/static/index.html`)
+- **Backend:** Java, Spring Boot (3.2.5), Spring Data JPA, REST APIs
+- **PDF & Document Processing:** Apache PDFBox (3.0.1)
+- **Database:** H2 Database (`cvdb`)
+- **Build Tool:** Apache Maven (`mvnw`)
 
-Performs skill gap analysis (identifying matched and missing skills).
+## 4. How the System Works (7-Stage Workflow)
+1. **Single Upload & Criteria Input:** The user opens `http://localhost:8080`, uploads a single CV file, and configures screening criteria (`JobCriteria`).
+2. **REST Ingestion & PDF Extraction:** `CvAnalysisController` receives the request at `POST /api/cv/screen`, and `PdfTextExtractorService` extracts text and page count via Apache PDFBox.
+3. **Sequential 7-Stage Evaluation (`CvAnalysisService`):**
+   - **Stage 1 – Hard Eligibility & Basic Filters:** Checks CGPA, active backlogs, degree, graduation year, and location/availability against `JobCriteria`.
+   - **Stage 2 – ATS & Formatting Scan:** Checks parsable text and standard resume sections.
+   - **Stage 3 – Visual Structure & 6–10 Second Skim:** Evaluates page count, word count, and bullet structure.
+   - **Stage 4 – Core Skills & Tech Stack Alignment:** Matches extracted skills against mandatory and preferred skills.
+   - **Stage 5 – Projects & Proof of Work:** Looks for action verbs, quantified metrics/impact, and GitHub links.
+   - **Stage 6 – Internships, Experience & Extra-Curriculars:** Checks internships, hackathons, and certifications.
+   - **Stage 7 – Red Flags & Final Recruiter Decision:** Verifies contact info, consistency across sections, and score cutoff to output `SHORTLISTED` or `REJECTED`.
+4. **Database Persistence:** Evaluation outcomes and records are saved via Spring Data JPA into H2 (`cvdb`).
+5. **Dashboard Report:** The frontend displays stage-by-stage results, eligibility/skill checks, and the final shortlist or rejection status.
 
-Automatically calculates match percentages and assigns HR remarks and eligibility statuses.
+## 5. REST API Endpoints
+- `POST /api/cv/screen` – Uploads a single CV file with screening criteria (`JobCriteria`) and runs the 7-stage evaluation pipeline.
+- Existing CRUD/retrieval endpoints (where enabled) – Manage and inspect stored evaluation records in `cvdb`.
 
-3. Tech Stack Used
-Frontend: HTML5, CSS3, Bootstrap 5, JavaScript (Fetch API) for a responsive dashboard.
-
-Backend: Java 17, Spring Boot 3.2.5 (REST APIs, Dependency Injection).
-
-Database: H2 In-Memory Database with Spring Data JPA for data persistence.
-
-Build Tool: Apache Maven.
-
-4. How the System Works (Workflow)
-Candidate Upload: The user opens the web application (http://localhost:8080), uploads a .txt resume file, and enters the required job skills.
-
-Backend Processing: The Spring Boot backend receives the request via REST API. The service layer reads the file content.
-
-Extraction & Matching:
-
-Regular expressions scan the text to pull out the candidate's email and phone number.
-
-The text is checked against the required skills list to split them into Matched Skills and Missing Skills.
-
-Scoring & Remarks: A percentage score is calculated, and based on the score, the system tags the candidate as Eligible, Partially Eligible, or Not Eligible, along with automated HR remarks.
-
-Database Storage: All results are safely saved in the H2 database using JPA repositories.
-
-UI Display: The frontend updates instantly, showing a dynamic progress bar, status badges, and evaluation results in a clean table.
-
-5. REST API Endpoints
-POST /api/cv/upload – Uploads and evaluates a resume against target skills.
-
-GET /api/cv – Fetches all stored candidate evaluations.
-
-GET /api/cv/{id} – Fetches a specific evaluation record by ID.
-
-DELETE /api/cv/{id} – Deletes a candidate record from the database.
-
-6. Conclusion
-The Smart CV Analyzer project successfully bridges the gap between recruiters and applicants by automating resume evaluation. By combining a robust Spring Boot backend with a responsive Bootstrap frontend, the application meets all core requirements of a modern full-stack web project and fulfills all academic evaluation criteria
+## 6. Conclusion
+The upgraded Smart CV Analyzer models a realistic, end-to-end hiring screening workflow in a single upload pass. By combining Spring Boot, Apache PDFBox, Spring Data JPA with H2 (`cvdb`), and a Bootstrap 5 dashboard, the application delivers transparent stage-wise feedback and repeatable shortlisting decisions.

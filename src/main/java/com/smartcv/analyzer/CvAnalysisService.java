@@ -20,26 +20,26 @@ public class CvAnalysisService {
     public CvAnalysisResult evaluateSingleCandidate(MultipartFile file, JobCriteria criteria) throws IOException {
         String fileName = file.getOriginalFilename();
         PdfTextExtractorService.ExtractedResume resume = pdfTextExtractorService.extractResumeData(file);
-        String cvText = resume.getText();
+        String cvText = resume.getText() == null ? "" : resume.getText();
         String lowerText = cvText.toLowerCase();
         int pageCount = resume.getPageCount();
 
         CvAnalysisResult result = new CvAnalysisResult();
         result.setFileName(fileName);
 
-        // Extract Contact Info
+        // Extract Contact Info (first matching line)
         String email = cvText.lines()
-                .filter(line -> line.contains("@"))
+                .map(String::trim)
+                .filter(line -> line.matches(".*[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}.*"))
                 .findFirst()
-                .orElse("Not Found")
-                .trim();
+                .orElse("Not Found");
         result.setExtractedEmail(email);
 
         String phone = cvText.lines()
-                .filter(line -> line.matches(".*\\+?\\d{10,12}.*"))
+                .map(String::trim)
+                .filter(line -> line.matches(".*(\\+?\\d[\\d\\s()-]{8,14}\\d).*"))
                 .findFirst()
-                .orElse("Not Found")
-                .trim();
+                .orElse("Not Found");
         result.setExtractedPhone(phone);
 
         List<String> stageReport = new ArrayList<>();
@@ -61,11 +61,14 @@ public class CvAnalysisService {
                 || lowerText.contains("relocate") || lowerText.contains("available");
 
         String step1Status = (cgpaPass && backlogPass) ? "PASSED" : "FAILED";
-        stageReport.add("Step 1 [Eligibility Gate - " + step1Status + "]: CGPA " + cgpa + " (Min " + criteria.getMinCgpa() + "), "
-                + "Backlogs: " + backlogs + " (Max " + criteria.getMaxAllowedBacklogs() + "), "
-                + "Degree/Branch: " + (degreeMatch ? "Matched" : "Unverified") + ", "
-                + "Grad Year: " + (yearMatch ? "Matched" : "Unverified") + ", "
-                + "Location/Availability: " + (locationMatch ? "Matched" : "Unverified"));
+        stageReport.add(
+                "Step 1 [Eligibility Gate - " + step1Status + "] | "
+                        + "CGPA: " + cgpa + " (Min: " + criteria.getMinCgpa() + ") | "
+                        + "Backlogs: " + backlogs + " (Max: " + criteria.getMaxAllowedBacklogs() + ") | "
+                        + "Degree: " + (degreeMatch ? "Matched" : "Unverified") + " | "
+                        + "Grad Year: " + (yearMatch ? "Matched" : "Unverified") + " | "
+                        + "Location: " + (locationMatch ? "Matched" : "Unverified")
+        );
 
         // =========================================================================
         // STEP 2: ATS & KEYWORD SCAN (Max 15 pts)
@@ -78,13 +81,19 @@ public class CvAnalysisService {
 
         int atsPoints = (int) Math.round((standardHeadings / 4.0) * 15);
         totalScore += atsPoints;
-        stageReport.add("Step 2 [ATS & Formatting - " + atsPoints + "/15]: Found " + standardHeadings + "/4 standard sections (Education, Skills, Projects, Experience).");
+        stageReport.add(
+                "Step 2 [ATS & Formatting - " + atsPoints + "/15] | "
+                        + "Standard Sections: " + standardHeadings + "/4 (Education, Skills, Projects, Experience)"
+        );
 
         // =========================================================================
         // STEP 3: THE 6–10 SECOND SKIM / VISUAL STRUCTURE (Max 10 pts)
         // =========================================================================
         int wordCount = cvText.trim().isEmpty() ? 0 : cvText.trim().split("\\s+").length;
-        long bulletCount = cvText.lines().filter(l -> l.trim().matches("^([•\\-*]|\\d+\\.).*")).count();
+        long bulletCount = cvText.lines()
+                .map(String::trim)
+                .filter(l -> l.matches("^[•▪◦●–—\\-*]\\s+.*|^\\d+[.)]\\s+.*"))
+                .count();
 
         int skimPoints = 0;
         if (pageCount <= 2) skimPoints += 4;
@@ -92,12 +101,17 @@ public class CvAnalysisService {
         if (bulletCount >= 3 || cvText.lines().count() >= 10) skimPoints += 3;
         totalScore += skimPoints;
 
-        stageReport.add("Step 3 [6-10 Sec Skim - " + skimPoints + "/10]: Pages: " + pageCount + " (Ideal 1-2), Words: " + wordCount + ", Structured lines/bullets: " + bulletCount + ".");
+        stageReport.add(
+                "Step 3 [6-10 Sec Skim - " + skimPoints + "/10] | "
+                        + "Pages: " + pageCount + " (Ideal 1-2) | "
+                        + "Words: " + wordCount + " | "
+                        + "Bullets: " + bulletCount
+        );
 
         // =========================================================================
         // STEP 4: CORE SKILLS & TECHNICAL STACK ALIGNMENT (Max 25 pts)
         // =========================================================================
-        List<String> matchedSkills = new ArrayList<>();
+        Set<String> matchedSkillsSet = new LinkedHashSet<>();
         List<String> missingMandatory = new ArrayList<>();
 
         if (criteria.getMandatorySkills() != null) {
@@ -105,7 +119,7 @@ public class CvAnalysisService {
                 String trimmed = skill.trim();
                 if (trimmed.isEmpty()) continue;
                 if (lowerText.contains(trimmed.toLowerCase())) {
-                    matchedSkills.add(trimmed);
+                    matchedSkillsSet.add(trimmed);
                 } else {
                     missingMandatory.add(trimmed);
                 }
@@ -119,12 +133,12 @@ public class CvAnalysisService {
                 if (trimmed.isEmpty()) continue;
                 if (lowerText.contains(trimmed.toLowerCase())) {
                     matchedPreferred.add(trimmed);
-                    matchedSkills.add(trimmed);
+                    matchedSkillsSet.add(trimmed);
                 }
             }
         }
 
-        result.setMatchedSkills(matchedSkills.isEmpty() ? "None" : String.join(", ", matchedSkills));
+        result.setMatchedSkills(matchedSkillsSet.isEmpty() ? "None" : String.join(", ", matchedSkillsSet));
         result.setMissingSkills(missingMandatory.isEmpty() ? "None" : String.join(", ", missingMandatory));
 
         int skillPoints = 0;
@@ -144,9 +158,11 @@ public class CvAnalysisService {
         }
         totalScore += skillPoints;
 
-        stageReport.add("Step 4 [Tech Stack Alignment - " + skillPoints + "/25]: Must-Have Missing: "
-                + (missingMandatory.isEmpty() ? "None" : String.join(", ", missingMandatory))
-                + " | Nice-to-Have Matched: " + matchedPreferred.size() + "/" + totalPreferred + ".");
+        stageReport.add(
+                "Step 4 [Tech Stack Alignment - " + skillPoints + "/25] | "
+                        + "Missing Must-Have: " + (missingMandatory.isEmpty() ? "None" : String.join(", ", missingMandatory)) + " | "
+                        + "Nice-to-Have Matched: " + matchedPreferred.size() + "/" + totalPreferred
+        );
 
         // =========================================================================
         // STEP 5: PROJECTS & PRACTICAL PROOF OF WORK (Max 25 pts)
@@ -163,10 +179,13 @@ public class CvAnalysisService {
         if (hasProofLinks) projectPoints += 6;
         totalScore += projectPoints;
 
-        stageReport.add("Step 5 [Projects & Proof of Work - " + projectPoints + "/25]: Projects Section: " + yesNo(hasProjects)
-                + ", Action Verbs: " + yesNo(hasActionVerbs)
-                + ", Quantified Impact: " + yesNo(hasImpactMetrics)
-                + ", GitHub/Live/Doc Trail: " + yesNo(hasProofLinks) + ".");
+        stageReport.add(
+                "Step 5 [Projects & Proof of Work - " + projectPoints + "/25] | "
+                        + "Projects: " + yesNo(hasProjects) + " | "
+                        + "Action Verbs: " + yesNo(hasActionVerbs) + " | "
+                        + "Metrics: " + yesNo(hasImpactMetrics) + " | "
+                        + "Links/Docs: " + yesNo(hasProofLinks)
+        );
 
         // =========================================================================
         // STEP 6: INTERNSHIPS, EXPERIENCE & EXTRA-CURRICULARS (Max 15 pts)
@@ -176,14 +195,17 @@ public class CvAnalysisService {
         boolean hasCerts = lowerText.contains("certification") || lowerText.contains("certified") || lowerText.contains("course");
 
         int expPoints = 0;
-        if (hasInternship) expPoints += 8;      // Real-world ownership weighted highest
-        if (hasHackathonOrClub) expPoints += 4; // Initiative & teamwork
-        if (hasCerts) expPoints += 3;           // Passive certificates weighted lower
+        if (hasInternship) expPoints += 8;
+        if (hasHackathonOrClub) expPoints += 4;
+        if (hasCerts) expPoints += 3;
         totalScore += expPoints;
 
-        stageReport.add("Step 6 [Experience & Extra-Curriculars - " + expPoints + "/15]: Internship/Work: " + yesNo(hasInternship)
-                + ", Hackathons/Leadership: " + yesNo(hasHackathonOrClub)
-                + ", Certifications: " + yesNo(hasCerts) + ".");
+        stageReport.add(
+                "Step 6 [Experience & Activities - " + expPoints + "/15] | "
+                        + "Internship/Work: " + yesNo(hasInternship) + " | "
+                        + "Hackathons/Clubs: " + yesNo(hasHackathonOrClub) + " | "
+                        + "Certifications: " + yesNo(hasCerts)
+        );
 
         // =========================================================================
         // STEP 7: RED FLAGS & FINAL SHORTLIST DECISION (Max 10 pts)
@@ -191,8 +213,8 @@ public class CvAnalysisService {
         List<String> redFlags = new ArrayList<>();
         if ("Not Found".equals(email)) redFlags.add("Missing email address");
         if ("Not Found".equals(phone)) redFlags.add("Missing phone number");
-        if (wordCount < 80) redFlags.add("Resume text too thin to evaluate depth");
-        if (!hasProjects && !hasInternship) redFlags.add("No practical projects or internships listed");
+        if (wordCount < 80) redFlags.add("Resume text too thin");
+        if (!hasProjects && !hasInternship) redFlags.add("No practical projects or internships");
 
         int cleanBonus = redFlags.isEmpty() ? 10 : Math.max(0, 10 - (redFlags.size() * 4));
         totalScore += cleanBonus;
@@ -200,8 +222,10 @@ public class CvAnalysisService {
         int finalScore = Math.min(totalScore, 100);
         result.setScore(finalScore);
 
-        stageReport.add("Step 7 [Red Flag Check - " + cleanBonus + "/10]: "
-                + (redFlags.isEmpty() ? "No major red flags detected." : String.join("; ", redFlags)));
+        stageReport.add(
+                "Step 7 [Red Flag Check - " + cleanBonus + "/10] | "
+                        + (redFlags.isEmpty() ? "No major red flags detected" : String.join("; ", redFlags))
+        );
 
         // Final Recruiter Decision
         if (!cgpaPass) {
