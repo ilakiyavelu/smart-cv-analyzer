@@ -54,16 +54,20 @@ public class PdfTextExtractorService {
 
     public double extractCgpa(String text) {
         if (text == null || text.isBlank()) return 0.0;
+
         Pattern pattern = Pattern.compile(
-                "(?i)(?:cgpa|gpa)\\s*[:\\-]?\\s*(\\d+(?:\\.\\d+)?)|(\\d+(?:\\.\\d+)?)\\s*(?:/10)?\\s*(?i)cgpa"
+                "(?i)(?:cgpa|gpa)\\s*[:\\-]?\\s*(\\d+(?:\\.\\d+)?)|(\\d+(?:\\.\\d+)?)\\s*(?:/10)?\\s*(?i)(?:cgpa|gpa)"
         );
         Matcher matcher = pattern.matcher(text);
-        if (matcher.find()) {
+        while (matcher.find()) {
             String rawVal = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
             try {
-                return Double.parseDouble(rawVal);
+                double val = Double.parseDouble(rawVal);
+                if (val > 0.0 && val <= 10.0) {
+                    return val;
+                }
             } catch (NumberFormatException ignored) {
-                return 0.0;
+                // Continue checking next match
             }
         }
         return 0.0;
@@ -77,7 +81,8 @@ public class PdfTextExtractorService {
         Matcher matcher = pattern.matcher(text);
         if (matcher.find()) {
             try {
-                return Integer.parseInt(matcher.group(1));
+                int count = Integer.parseInt(matcher.group(1));
+                return Math.max(0, count);
             } catch (NumberFormatException ignored) {
                 return 0;
             }
