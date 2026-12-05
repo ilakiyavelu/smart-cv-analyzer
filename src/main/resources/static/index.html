@@ -3,94 +3,135 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Smart CV Analyzer</title>
+    <title>Smart CV Analyzer — 7-Stage Recruiter Screening</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
         body { background-color: #f8f9fa; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
         .card { border-radius: 12px; border: none; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
-        .badge-eligible { background-color: #198754; color: white; }
-        .badge-partial { background-color: #ffc107; color: black; }
-        .badge-ineligible { background-color: #dc3545; color: white; }
+        .badge-shortlisted { background-color: #198754; color: #fff; }
+        .badge-rejected { background-color: #dc3545; color: #fff; }
+        .stage-item { padding: 10px 12px; border-left: 4px solid #0d6efd; background: #f8fafc; border-radius: 6px; margin-bottom: 8px; font-size: 14px; }
+        .stage-fail { border-left-color: #dc3545; background: #fff5f5; }
+        .stage-pass { border-left-color: #198754; background: #f0fdf4; }
     </style>
 </head>
 <body>
 
 <div class="container py-5">
-    <div class="text-center mb-5">
-        <h1 class="fw-bold text-primary">📄 Smart CV Analyzer</h1>
-        <p class="text-muted">Automated Resume Screening & Skill Matching Engine</p>
+    <div class="text-center mb-4">
+        <h1 class="fw-bold text-primary">Smart CV Analyzer</h1>
+        <p class="text-muted">Single-Upload 7-Stage Recruiter Screening Engine</p>
     </div>
 
     <div class="row g-4">
-        <!-- Upload Form -->
+        <!-- Left: Single Upload & Job Criteria -->
         <div class="col-md-5">
             <div class="card p-4">
-                <h4 class="mb-3">Upload Candidate Resume</h4>
-                <form id="uploadForm">
+                <h4 class="mb-3">1. Upload Resume & Job Criteria</h4>
+                <form id="screenForm">
                     <div class="mb-3">
-                        <label class="form-label fw-semibold">Select Resume File (.txt)</label>
-                        <input type="file" id="cvFile" class="form-control" required accept=".txt">
+                        <label class="form-label fw-semibold">Upload CV (.pdf / .txt)</label>
+                        <input type="file" id="cvFile" class="form-control" accept=".pdf,.txt" required>
                     </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label fw-semibold">Min CGPA</label>
+                            <input type="number" step="0.1" id="minCgpa" class="form-control" value="7.5" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label fw-semibold">Max Backlogs</label>
+                            <input type="number" id="maxBacklogs" class="form-control" value="0" required>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label fw-semibold">Degree / Branch</label>
+                            <input type="text" id="requiredDegree" class="form-control" value="B.E, B.Tech, CSE, IT">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label fw-semibold">Graduation Year</label>
+                            <input type="text" id="graduationYear" class="form-control" value="2027, 2028">
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-7">
+                            <label class="form-label fw-semibold">Location / Availability</label>
+                            <input type="text" id="preferredLocation" class="form-control" value="Chennai, Bangalore, Remote">
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label fw-semibold">Cutoff Score</label>
+                            <input type="number" id="cutoffScore" class="form-control" value="65" required>
+                        </div>
+                    </div>
+
                     <div class="mb-3">
-                        <label class="form-label fw-semibold">Required Job Skills (Comma separated)</label>
-                        <input type="text" id="skillsInput" class="form-control" placeholder="e.g. Java, Spring Boot, SQL, Docker" required>
+                        <label class="form-label fw-semibold">Mandatory Skills (Must-Have)</label>
+                        <input type="text" id="mandatorySkills" class="form-control" value="Java, Spring Boot, SQL" required>
                     </div>
-                    <button type="submit" class="btn btn-primary w-100 py-2 fw-bold" id="submitBtn">
-                        Analyze CV
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Preferred Skills (Nice-to-Have)</label>
+                        <input type="text" id="preferredSkills" class="form-control" value="Git, REST API, Docker">
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100 py-2 fw-bold">
+                        Evaluate Resume Across All 7 Stages
                     </button>
                 </form>
             </div>
         </div>
 
-        <!-- Result Section -->
+        <!-- Right: Unified 7-Stage Recruiter Report -->
         <div class="col-md-7">
             <div class="card p-4">
-                <h4 class="mb-3">Analysis Dashboard</h4>
+                <h4 class="mb-3">2. 7-Stage Recruiter Evaluation Report</h4>
+
                 <div id="loading" class="text-center py-4 d-none">
                     <div class="spinner-border text-primary" role="status"></div>
-                    <p class="mt-2 text-muted">Analyzing CV against required skills...</p>
+                    <p class="mt-2 text-muted">Running 7-stage resume evaluation...</p>
                 </div>
-                
+
                 <div id="resultContainer" class="d-none">
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h5 class="m-0" id="fileNameDisplay">resume.txt</h5>
-                        <span id="statusBadge" class="badge px-3 py-2 fs-6">ELIGIBLE</span>
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h5 class="m-0" id="fileNameDisplay">resume.pdf</h5>
+                        <span id="statusBadge" class="badge px-3 py-2 fs-6">SHORTLISTED</span>
+                    </div>
+                    <p id="verdictMessage" class="fw-semibold text-secondary mb-3">-</p>
+
+                    <div class="progress mb-4" style="height: 24px;">
+                        <div id="progressBar" class="progress-bar fw-bold" style="width: 0%;">0%</div>
                     </div>
 
-                    <div class="progress mb-3" style="height: 22px;">
-                        <div id="progressBar" class="progress-bar progress-bar-striped progress-bar-animated fw-bold" style="width: 0%;">0%</div>
-                    </div>
+                    <table class="table table-sm table-bordered mb-4">
+                        <tbody>
+                            <tr>
+                                <th class="bg-light" style="width: 34%;">Step 1: CGPA & Backlogs</th>
+                                <td id="cgpaCheckDisplay" class="fw-bold">-</td>
+                            </tr>
+                            <tr>
+                                <th class="bg-light">Contact Details</th>
+                                <td id="contactDisplay">-</td>
+                            </tr>
+                            <tr>
+                                <th class="bg-light">Matched Skills</th>
+                                <td id="matchedSkillsDisplay" class="text-success fw-bold">-</td>
+                            </tr>
+                            <tr>
+                                <th class="bg-light">Missing Must-Have Skills</th>
+                                <td id="missingSkillsDisplay" class="text-danger fw-bold">-</td>
+                            </tr>
+                        </tbody>
+                    </table>
 
-                    <div class="table-responsive">
-                        <table class="table table-bordered align-middle">
-                            <tbody>
-                                <tr>
-                                    <th class="bg-light" style="width: 35%;">Extracted Email</th>
-                                    <td id="emailDisplay">-</td>
-                                </tr>
-                                <tr>
-                                    <th class="bg-light">Extracted Phone</th>
-                                    <td id="phoneDisplay">-</td>
-                                </tr>
-                                <tr>
-                                    <th class="bg-light">Matched Skills</th>
-                                    <td id="matchedSkillsDisplay" class="text-success fw-bold">-</td>
-                                </tr>
-                                <tr>
-                                    <th class="bg-light">Missing Skills</th>
-                                    <td id="missingSkillsDisplay" class="text-danger fw-bold">-</td>
-                                </tr>
-                                <tr>
-                                    <th class="bg-light">HR Remarks</th>
-                                    <td id="remarksDisplay" class="fst-italic">-</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
+                    <h6 class="fw-bold mb-2">Stage-by-Stage Recruiter Breakdown</h6>
+                    <div id="stageList"></div>
                 </div>
 
                 <div id="placeholderText" class="text-center py-5 text-muted">
-                    Upload a file on the left to view the candidate evaluation report.
+                    Upload one CV on the left to evaluate Eligibility, ATS Scan, Skim Structure, Tech Stack, Projects, Experience, and Red Flags in one report.
                 </div>
             </div>
         </div>
@@ -98,63 +139,75 @@
 </div>
 
 <script>
-    document.getElementById('uploadForm').addEventListener('submit', async function(e) {
+    document.getElementById('screenForm').addEventListener('submit', async function(e) {
         e.preventDefault();
+        const file = document.getElementById('cvFile').files[0];
+        if (!file) return;
 
-        const fileInput = document.getElementById('cvFile').files[0];
-        const skillsInput = document.getElementById('skillsInput').value;
-
-        if (!fileInput || !skillsInput) return;
+        const minCgpa = parseFloat(document.getElementById('minCgpa').value) || 0;
+        const criteria = {
+            roleName: "Software Engineer",
+            minCgpa: minCgpa,
+            maxAllowedBacklogs: parseInt(document.getElementById('maxBacklogs').value, 10) || 0,
+            requiredDegree: document.getElementById('requiredDegree').value.trim(),
+            graduationYear: document.getElementById('graduationYear').value.trim(),
+            preferredLocation: document.getElementById('preferredLocation').value.trim(),
+            cutoffScore: parseInt(document.getElementById('cutoffScore').value, 10) || 65,
+            mandatorySkills: document.getElementById('mandatorySkills').value.split(',').map(s => s.trim()).filter(Boolean),
+            preferredSkills: document.getElementById('preferredSkills').value.split(',').map(s => s.trim()).filter(Boolean)
+        };
 
         const formData = new FormData();
-        formData.append('file', fileInput);
-        formData.append('skills', skillsInput);
+        formData.append('file', file);
+        formData.append('criteria', JSON.stringify(criteria));
 
-        // UI toggles
         document.getElementById('loading').classList.remove('d-none');
         document.getElementById('resultContainer').classList.add('d-none');
         document.getElementById('placeholderText').classList.add('d-none');
 
         try {
-            const response = await fetch('/api/cv/upload', {
-                method: 'POST',
-                body: formData
-            });
-
+            const response = await fetch('/api/cv/screen', { method: 'POST', body: formData });
             const data = await response.json();
 
-            // Populate Data
-            document.getElementById('fileNameDisplay').textContent = data.fileName;
-            document.getElementById('emailDisplay').textContent = data.extractedEmail || 'Not Found';
-            document.getElementById('phoneDisplay').textContent = data.extractedPhone || 'Not Found';
+            document.getElementById('fileNameDisplay').textContent = data.fileName || '-';
+            document.getElementById('verdictMessage').textContent = data.statusMessage || '-';
+
+            const cgpa = data.extractedCgpa ?? 0;
+            const backlogs = data.extractedBacklogs ?? 0;
+            const matched = cgpa >= minCgpa;
+            const cgpaCell = document.getElementById('cgpaCheckDisplay');
+            cgpaCell.textContent = matched
+                ? `CGPA: ${cgpa} (Matches Min ${minCgpa}) | Backlogs: ${backlogs}`
+                : `CGPA: ${cgpa} (Below Min ${minCgpa}) | Backlogs: ${backlogs}`;
+            cgpaCell.className = matched ? 'fw-bold text-success' : 'fw-bold text-danger';
+
+            document.getElementById('contactDisplay').textContent =
+                `${data.extractedEmail || 'Not Found'} | ${data.extractedPhone || 'Not Found'}`;
             document.getElementById('matchedSkillsDisplay').textContent = data.matchedSkills || 'None';
             document.getElementById('missingSkillsDisplay').textContent = data.missingSkills || 'None';
-            document.getElementById('remarksDisplay').textContent = data.remarks || '-';
 
-            // Score & Progress Bar
-            const score = data.score || 0;
-            const progressBar = document.getElementById('progressBar');
-            progressBar.style.width = score + '%';
-            progressBar.textContent = score + '% Match Score';
+            const score = Math.max(0, Math.min(100, data.score || 0));
+            const bar = document.getElementById('progressBar');
+            bar.style.width = score + '%';
+            bar.textContent = score + '/100 Overall Recruiter Score';
 
-            // Eligibility Badge Styling
             const badge = document.getElementById('statusBadge');
-            badge.className = 'badge px-3 py-2 fs-6';
-            if (data.eligibilityStatus === 'ELIGIBLE') {
-                badge.classList.add('badge-eligible');
-                progressBar.className = 'progress-bar bg-success fw-bold';
-            } else if (data.eligibilityStatus === 'PARTIALLY ELIGIBLE') {
-                badge.classList.add('badge-partial');
-                progressBar.className = 'progress-bar bg-warning text-dark fw-bold';
-            } else {
-                badge.classList.add('badge-ineligible');
-                progressBar.className = 'progress-bar bg-danger fw-bold';
-            }
-            badge.textContent = data.eligibilityStatus || 'N/A';
+            const isShortlisted = data.eligibilityStatus === 'SHORTLISTED';
+            badge.className = 'badge px-3 py-2 fs-6 ' + (isShortlisted ? 'badge-shortlisted' : 'badge-rejected');
+            badge.textContent = data.eligibilityStatus || 'REJECTED';
+            bar.className = 'progress-bar fw-bold ' + (isShortlisted ? 'bg-success' : 'bg-danger');
+
+            const stages = (data.remarks || '').split('\n').filter(Boolean);
+            document.getElementById('stageList').innerHTML = stages.map(line => {
+                const isFail = line.includes('FAILED') || line.includes('0/10') || line.includes('0/25');
+                const isPass = line.includes('PASSED') || line.includes('No major red flags');
+                const cls = isFail ? 'stage-fail' : (isPass ? 'stage-pass' : '');
+                return `<div class="stage-item ${cls}">${line}</div>`;
+            }).join('');
 
             document.getElementById('resultContainer').classList.remove('d-none');
-        } catch (error) {
-            alert('Error processing request: ' + error.message);
+        } catch (err) {
+            alert('Error evaluating CV: ' + err.message);
         } finally {
             document.getElementById('loading').classList.add('d-none');
         }

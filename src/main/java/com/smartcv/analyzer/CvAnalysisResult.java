@@ -12,16 +12,20 @@ public class CvAnalysisResult {
     private String fileName;
     private String extractedEmail;
     private String extractedPhone;
+    private double extractedCgpa;
+    private int extractedBacklogs;
     private String matchedSkills;
     private String missingSkills;
     private int score;
     private String eligibilityStatus;
+
+    @Column(length = 3000)
     private String remarks;
+
     private String statusMessage;
 
     public CvAnalysisResult() {}
 
-    // Getters and Setters
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -33,6 +37,12 @@ public class CvAnalysisResult {
 
     public String getExtractedPhone() { return extractedPhone; }
     public void setExtractedPhone(String extractedPhone) { this.extractedPhone = extractedPhone; }
+
+    public double getExtractedCgpa() { return extractedCgpa; }
+    public void setExtractedCgpa(double extractedCgpa) { this.extractedCgpa = extractedCgpa; }
+
+    public int getExtractedBacklogs() { return extractedBacklogs; }
+    public void setExtractedBacklogs(int extractedBacklogs) { this.extractedBacklogs = extractedBacklogs; }
 
     public String getMatchedSkills() { return matchedSkills; }
     public void setMatchedSkills(String matchedSkills) { this.matchedSkills = matchedSkills; }

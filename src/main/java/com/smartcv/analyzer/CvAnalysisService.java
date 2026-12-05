@@ -3,8 +3,10 @@ package com.smartcv.analyzer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+
 import java.io.IOException;
 import java.util.*;
+import java.util.regex.Pattern;
 
 @Service
 public class CvAnalysisService {
@@ -12,71 +14,232 @@ public class CvAnalysisService {
     @Autowired
     private CvRepository cvRepository;
 
-    // Method used by Controller for file upload analysis
-    public CvAnalysisResult analyzeAndSave(MultipartFile file, String skillsParam) throws IOException {
-        String fileName = file.getOriginalFilename();
-        
-        // Read text directly from uploaded file bytes (Simple & Error-free)
-        String cvText = new String(file.getBytes());
+    @Autowired
+    private PdfTextExtractorService pdfTextExtractorService;
 
-        List<String> requiredSkills = Arrays.asList(skillsParam.split(","));
+    public CvAnalysisResult evaluateSingleCandidate(MultipartFile file, JobCriteria criteria) throws IOException {
+        String fileName = file.getOriginalFilename();
+        PdfTextExtractorService.ExtractedResume resume = pdfTextExtractorService.extractResumeData(file);
+        String cvText = resume.getText();
+        String lowerText = cvText.toLowerCase();
+        int pageCount = resume.getPageCount();
 
         CvAnalysisResult result = new CvAnalysisResult();
         result.setFileName(fileName);
 
-        // 1. Email Extraction
+        // Extract Contact Info
         String email = cvText.lines()
                 .filter(line -> line.contains("@"))
                 .findFirst()
-                .orElse("Not Found");
+                .orElse("Not Found")
+                .trim();
         result.setExtractedEmail(email);
 
-        // 2. Phone Extraction
         String phone = cvText.lines()
                 .filter(line -> line.matches(".*\\+?\\d{10,12}.*"))
                 .findFirst()
-                .orElse("Not Found");
+                .orElse("Not Found")
+                .trim();
         result.setExtractedPhone(phone);
 
-        // 3. Matched & Missing Skills
-        List<String> matched = new ArrayList<>();
-        List<String> missing = new ArrayList<>();
+        List<String> stageReport = new ArrayList<>();
+        int totalScore = 0;
 
-        for (String skill : requiredSkills) {
-            String trimmedSkill = skill.trim();
-            if (cvText.toLowerCase().contains(trimmedSkill.toLowerCase())) {
-                matched.add(trimmedSkill);
-            } else {
-                missing.add(trimmedSkill);
+        // =========================================================================
+        // STEP 1: HARD ELIGIBILITY & BASIC FILTERS (First Gate)
+        // =========================================================================
+        double cgpa = pdfTextExtractorService.extractCgpa(cvText);
+        int backlogs = pdfTextExtractorService.extractBacklogs(cvText);
+        result.setExtractedCgpa(cgpa);
+        result.setExtractedBacklogs(backlogs);
+
+        boolean cgpaPass = cgpa >= criteria.getMinCgpa();
+        boolean backlogPass = backlogs <= criteria.getMaxAllowedBacklogs();
+        boolean degreeMatch = matchesAnyToken(lowerText, criteria.getRequiredDegree());
+        boolean yearMatch = matchesAnyToken(lowerText, criteria.getGraduationYear());
+        boolean locationMatch = matchesAnyToken(lowerText, criteria.getPreferredLocation())
+                || lowerText.contains("relocate") || lowerText.contains("available");
+
+        String step1Status = (cgpaPass && backlogPass) ? "PASSED" : "FAILED";
+        stageReport.add("Step 1 [Eligibility Gate - " + step1Status + "]: CGPA " + cgpa + " (Min " + criteria.getMinCgpa() + "), "
+                + "Backlogs: " + backlogs + " (Max " + criteria.getMaxAllowedBacklogs() + "), "
+                + "Degree/Branch: " + (degreeMatch ? "Matched" : "Unverified") + ", "
+                + "Grad Year: " + (yearMatch ? "Matched" : "Unverified") + ", "
+                + "Location/Availability: " + (locationMatch ? "Matched" : "Unverified"));
+
+        // =========================================================================
+        // STEP 2: ATS & KEYWORD SCAN (Max 15 pts)
+        // =========================================================================
+        int standardHeadings = 0;
+        if (lowerText.contains("education")) standardHeadings++;
+        if (lowerText.contains("skill")) standardHeadings++;
+        if (lowerText.contains("project")) standardHeadings++;
+        if (lowerText.contains("experience") || lowerText.contains("internship")) standardHeadings++;
+
+        int atsPoints = (int) Math.round((standardHeadings / 4.0) * 15);
+        totalScore += atsPoints;
+        stageReport.add("Step 2 [ATS & Formatting - " + atsPoints + "/15]: Found " + standardHeadings + "/4 standard sections (Education, Skills, Projects, Experience).");
+
+        // =========================================================================
+        // STEP 3: THE 6–10 SECOND SKIM / VISUAL STRUCTURE (Max 10 pts)
+        // =========================================================================
+        int wordCount = cvText.trim().isEmpty() ? 0 : cvText.trim().split("\\s+").length;
+        long bulletCount = cvText.lines().filter(l -> l.trim().matches("^([•\\-*]|\\d+\\.).*")).count();
+
+        int skimPoints = 0;
+        if (pageCount <= 2) skimPoints += 4;
+        if (wordCount >= 120 && wordCount <= 850) skimPoints += 3;
+        if (bulletCount >= 3 || cvText.lines().count() >= 10) skimPoints += 3;
+        totalScore += skimPoints;
+
+        stageReport.add("Step 3 [6-10 Sec Skim - " + skimPoints + "/10]: Pages: " + pageCount + " (Ideal 1-2), Words: " + wordCount + ", Structured lines/bullets: " + bulletCount + ".");
+
+        // =========================================================================
+        // STEP 4: CORE SKILLS & TECHNICAL STACK ALIGNMENT (Max 25 pts)
+        // =========================================================================
+        List<String> matchedSkills = new ArrayList<>();
+        List<String> missingMandatory = new ArrayList<>();
+
+        if (criteria.getMandatorySkills() != null) {
+            for (String skill : criteria.getMandatorySkills()) {
+                String trimmed = skill.trim();
+                if (trimmed.isEmpty()) continue;
+                if (lowerText.contains(trimmed.toLowerCase())) {
+                    matchedSkills.add(trimmed);
+                } else {
+                    missingMandatory.add(trimmed);
+                }
             }
         }
 
-        result.setMatchedSkills(matched.isEmpty() ? "None" : String.join(", ", matched));
-        result.setMissingSkills(missing.isEmpty() ? "None" : String.join(", ", missing));
-
-        // 4. Score Calculation
-        int totalSkills = requiredSkills.size();
-        int score = totalSkills > 0 ? (matched.size() * 100) / totalSkills : 0;
-        result.setScore(score);
-
-        // 5. Eligibility & HR Remarks
-        if (score >= 70) {
-            result.setEligibilityStatus("ELIGIBLE");
-            result.setRemarks("Excellent match! Candidate recommended for interview.");
-        } else if (score >= 40) {
-            result.setEligibilityStatus("PARTIALLY ELIGIBLE");
-            result.setRemarks("Moderate match. Lacks a few secondary required skills.");
-        } else {
-            result.setEligibilityStatus("NOT ELIGIBLE");
-            result.setRemarks("Low match score. Lacks critical required skills.");
+        List<String> matchedPreferred = new ArrayList<>();
+        if (criteria.getPreferredSkills() != null) {
+            for (String pref : criteria.getPreferredSkills()) {
+                String trimmed = pref.trim();
+                if (trimmed.isEmpty()) continue;
+                if (lowerText.contains(trimmed.toLowerCase())) {
+                    matchedPreferred.add(trimmed);
+                    matchedSkills.add(trimmed);
+                }
+            }
         }
 
-        result.setStatusMessage("Analysis Completed Successfully");
+        result.setMatchedSkills(matchedSkills.isEmpty() ? "None" : String.join(", ", matchedSkills));
+        result.setMissingSkills(missingMandatory.isEmpty() ? "None" : String.join(", ", missingMandatory));
 
+        int skillPoints = 0;
+        int totalMandatory = (criteria.getMandatorySkills() != null) ? criteria.getMandatorySkills().size() : 0;
+        if (totalMandatory > 0) {
+            int matchedMandatoryCount = totalMandatory - missingMandatory.size();
+            skillPoints += (int) Math.round(((double) matchedMandatoryCount / totalMandatory) * 18);
+        } else {
+            skillPoints += 18;
+        }
+
+        int totalPreferred = (criteria.getPreferredSkills() != null) ? criteria.getPreferredSkills().size() : 0;
+        if (totalPreferred > 0) {
+            skillPoints += (int) Math.round(((double) matchedPreferred.size() / totalPreferred) * 7);
+        } else {
+            skillPoints += 7;
+        }
+        totalScore += skillPoints;
+
+        stageReport.add("Step 4 [Tech Stack Alignment - " + skillPoints + "/25]: Must-Have Missing: "
+                + (missingMandatory.isEmpty() ? "None" : String.join(", ", missingMandatory))
+                + " | Nice-to-Have Matched: " + matchedPreferred.size() + "/" + totalPreferred + ".");
+
+        // =========================================================================
+        // STEP 5: PROJECTS & PRACTICAL PROOF OF WORK (Max 25 pts)
+        // =========================================================================
+        boolean hasProjects = lowerText.contains("project");
+        boolean hasActionVerbs = Pattern.compile("\\b(built|developed|designed|implemented|created|optimized|deployed|automated)\\b").matcher(lowerText).find();
+        boolean hasImpactMetrics = Pattern.compile("(\\d+%|\\d+x|latency|accuracy|throughput|users|reduced|improved)").matcher(lowerText).find();
+        boolean hasProofLinks = lowerText.contains("github.com") || lowerText.contains("gitlab.com") || lowerText.contains("http") || lowerText.contains("readme");
+
+        int projectPoints = 0;
+        if (hasProjects) projectPoints += 7;
+        if (hasActionVerbs) projectPoints += 6;
+        if (hasImpactMetrics) projectPoints += 6;
+        if (hasProofLinks) projectPoints += 6;
+        totalScore += projectPoints;
+
+        stageReport.add("Step 5 [Projects & Proof of Work - " + projectPoints + "/25]: Projects Section: " + yesNo(hasProjects)
+                + ", Action Verbs: " + yesNo(hasActionVerbs)
+                + ", Quantified Impact: " + yesNo(hasImpactMetrics)
+                + ", GitHub/Live/Doc Trail: " + yesNo(hasProofLinks) + ".");
+
+        // =========================================================================
+        // STEP 6: INTERNSHIPS, EXPERIENCE & EXTRA-CURRICULARS (Max 15 pts)
+        // =========================================================================
+        boolean hasInternship = lowerText.contains("internship") || lowerText.contains("intern") || lowerText.contains("experience");
+        boolean hasHackathonOrClub = lowerText.contains("hackathon") || lowerText.contains("club") || lowerText.contains("debate") || lowerText.contains("competition") || lowerText.contains("lead");
+        boolean hasCerts = lowerText.contains("certification") || lowerText.contains("certified") || lowerText.contains("course");
+
+        int expPoints = 0;
+        if (hasInternship) expPoints += 8;      // Real-world ownership weighted highest
+        if (hasHackathonOrClub) expPoints += 4; // Initiative & teamwork
+        if (hasCerts) expPoints += 3;           // Passive certificates weighted lower
+        totalScore += expPoints;
+
+        stageReport.add("Step 6 [Experience & Extra-Curriculars - " + expPoints + "/15]: Internship/Work: " + yesNo(hasInternship)
+                + ", Hackathons/Leadership: " + yesNo(hasHackathonOrClub)
+                + ", Certifications: " + yesNo(hasCerts) + ".");
+
+        // =========================================================================
+        // STEP 7: RED FLAGS & FINAL SHORTLIST DECISION (Max 10 pts)
+        // =========================================================================
+        List<String> redFlags = new ArrayList<>();
+        if ("Not Found".equals(email)) redFlags.add("Missing email address");
+        if ("Not Found".equals(phone)) redFlags.add("Missing phone number");
+        if (wordCount < 80) redFlags.add("Resume text too thin to evaluate depth");
+        if (!hasProjects && !hasInternship) redFlags.add("No practical projects or internships listed");
+
+        int cleanBonus = redFlags.isEmpty() ? 10 : Math.max(0, 10 - (redFlags.size() * 4));
+        totalScore += cleanBonus;
+
+        int finalScore = Math.min(totalScore, 100);
+        result.setScore(finalScore);
+
+        stageReport.add("Step 7 [Red Flag Check - " + cleanBonus + "/10]: "
+                + (redFlags.isEmpty() ? "No major red flags detected." : String.join("; ", redFlags)));
+
+        // Final Recruiter Decision
+        if (!cgpaPass) {
+            result.setEligibilityStatus("REJECTED");
+            result.setStatusMessage("Rejected at Step 1: CGPA (" + cgpa + ") below cutoff (" + criteria.getMinCgpa() + ")");
+        } else if (!backlogPass) {
+            result.setEligibilityStatus("REJECTED");
+            result.setStatusMessage("Rejected at Step 1: Backlogs (" + backlogs + ") exceed limit (" + criteria.getMaxAllowedBacklogs() + ")");
+        } else if (!missingMandatory.isEmpty()) {
+            result.setEligibilityStatus("REJECTED");
+            result.setStatusMessage("Rejected at Step 4: Missing mandatory skills (" + String.join(", ", missingMandatory) + ")");
+        } else if (finalScore >= criteria.getCutoffScore()) {
+            result.setEligibilityStatus("SHORTLISTED");
+            result.setStatusMessage("Shortlisted for " + criteria.getRoleName() + " — Passed all 7 stages (" + finalScore + "/100)");
+        } else {
+            result.setEligibilityStatus("REJECTED");
+            result.setStatusMessage("Rejected: Overall score (" + finalScore + "/100) below cutoff (" + criteria.getCutoffScore() + ")");
+        }
+
+        result.setRemarks(String.join("\n", stageReport));
         return cvRepository.save(result);
     }
 
-    // Additional helper methods required by Controller
+    private boolean matchesAnyToken(String text, String csvTokens) {
+        if (csvTokens == null || csvTokens.isBlank()) return true;
+        for (String token : csvTokens.split(",")) {
+            String trimmed = token.trim().toLowerCase();
+            if (!trimmed.isEmpty() && text.contains(trimmed)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String yesNo(boolean flag) {
+        return flag ? "Yes" : "No";
+    }
+
     public List<CvAnalysisResult> getAllResults() {
         return cvRepository.findAll();
     }
